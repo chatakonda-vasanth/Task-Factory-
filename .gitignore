@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+*.local
+
+# Local secrets: every env file is ignored, only the template is tracked.
+.env
+.env.*
+!.env.example
+
+# Build output for the Node server entry point.
+dist-server/
+
+# Local logs.
+*.log
