@@ -1,8 +1,14 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createServer } from '../../server/index';
 import http from 'node:http';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+/** Static root created for the test run so no build output is required. */
+let staticRoot: string;
 
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -54,8 +60,9 @@ const validBody = { imageBase64: PNG_BASE64, questionText: 'Which bar is tallest
 /** Starts the server on an ephemeral port and returns its base URL and closer. */
 async function startServer(
   deps: Parameters<typeof createServer>[0] = {},
+  root: string = staticRoot,
 ): Promise<{ baseUrl: string; close: () => Promise<void> }> {
-  const server = createServer(deps);
+  const server = createServer(deps, root);
 
   await new Promise<void>((resolve) => {
     server.listen(0, '127.0.0.1', () => {
@@ -88,13 +95,28 @@ async function startServer(
 describe('Node server', () => {
   let close: (() => Promise<void>) | undefined;
 
+  beforeAll(async () => {
+    staticRoot = await mkdtemp(path.join(tmpdir(), 'chartsight-static-'));
+    await writeFile(
+      path.join(staticRoot, 'index.html'),
+      '<!doctype html><html><head><title>Test</title></head><body></body></html>',
+      'utf8',
+    );
+    await mkdir(path.join(staticRoot, 'assets'));
+    await writeFile(path.join(staticRoot, 'assets', 'app.css'), 'body { color: #000; }', 'utf8');
+  });
+
+  afterAll(async () => {
+    await rm(staticRoot, { recursive: true, force: true });
+  });
+
   afterEach(async () => {
     if (close !== undefined) {
       await close();
     }
   });
 
-  it('serves a static file from dist with security headers', async () => {
+  it('serves a static file from the static root with security headers', async () => {
     const started = await startServer();
 
     close = started.close;
@@ -110,6 +132,17 @@ describe('Node server', () => {
     const text = await response.text();
 
     expect(text).toContain('<!doctype html');
+  });
+
+  it('serves a static asset with its content type', async () => {
+    const started = await startServer();
+
+    close = started.close;
+    const response = await fetch(`${started.baseUrl}/assets/app.css`);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/css');
+    expect(await response.text()).toContain('color');
   });
 
   it('falls back to index.html for an unknown SPA route', async () => {

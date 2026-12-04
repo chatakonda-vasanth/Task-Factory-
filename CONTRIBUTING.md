@@ -4,6 +4,10 @@ Thanks for taking the time to improve ChartSight Task Factory.
 
 ## Getting started
 
+Use Node.js 22 or newer. The test suite needs it because Vitest's coverage
+reporter uses `Map.groupBy`, which Node 20 lacks; `package.json` declares
+`"engines": { "node": ">=22" }`.
+
 ```bash
 npm ci
 cp .env.example .env.local   # add your own GEMINI_API_KEY

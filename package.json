@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "description": "Core engine that generates chart-reading evaluation tasks for multimodal AI models.",
   "scripts": {
     "dev": "vite",

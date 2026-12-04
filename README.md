@@ -146,7 +146,8 @@ npm run build          # type check + production bundle
 
 ## Setup
 
-Requirements: Node.js 20.19+ (or 22.12+) and npm.
+Requirements: Node.js 22 or newer and npm. Node 22 is required because
+Vitest's coverage reporter uses `Map.groupBy`, which Node 20 lacks.
 
 ```bash
 npm ci

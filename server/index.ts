@@ -49,9 +49,9 @@ function contentTypeFor(filePath: string): string {
   return MIME_TYPES[ext] ?? 'application/octet-stream';
 }
 
-/** True when `candidate` resolves inside `DIST_DIR`. */
-function isInsideDist(candidate: string): boolean {
-  const relative = path.relative(DIST_DIR, candidate);
+/** True when `candidate` resolves inside the static `root`. */
+function isInsideStaticRoot(candidate: string, root: string): boolean {
+  const relative = path.relative(root, candidate);
 
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
@@ -213,6 +213,7 @@ function decodePath(pathname: string, res: http.ServerResponse): string | null {
 /** Resolves the file to serve for a decoded path. */
 async function resolveStaticFile(
   candidate: string,
+  root: string,
 ): Promise<{ filePath: string; stats: Stats | undefined }> {
   let filePath = candidate;
   let stats: Stats | undefined;
@@ -225,7 +226,7 @@ async function resolveStaticFile(
       stats = await stat(filePath);
     }
   } catch {
-    filePath = path.join(DIST_DIR, 'index.html');
+    filePath = path.join(root, 'index.html');
 
     try {
       stats = await stat(filePath);
@@ -259,11 +260,12 @@ async function sendFile(
   res.end(data);
 }
 
-/** Serves a file from `dist/`, falling back to `index.html` for SPA routes. */
+/** Serves a file from the static root, falling back to `index.html` for SPA routes. */
 async function serveStatic(
   req: http.IncomingMessage,
   res: http.ServerResponse,
   pathname: string,
+  root: string,
 ): Promise<void> {
   applySecurityHeaders(res);
 
@@ -273,17 +275,17 @@ async function serveStatic(
     return;
   }
 
-  const candidate = path.resolve(DIST_DIR, `.${decoded}`);
+  const candidate = path.resolve(root, `.${decoded}`);
 
-  if (!isInsideDist(candidate)) {
+  if (!isInsideStaticRoot(candidate, root)) {
     sendForbidden(res);
 
     return;
   }
 
-  const { filePath, stats } = await resolveStaticFile(candidate);
+  const { filePath, stats } = await resolveStaticFile(candidate, root);
 
-  if (!isInsideDist(filePath)) {
+  if (!isInsideStaticRoot(filePath, root)) {
     sendForbidden(res);
 
     return;
@@ -298,8 +300,16 @@ async function serveStatic(
   await sendFile(req, res, filePath, stats);
 }
 
-/** Builds the HTTP server without starting to listen. */
-export function createServer(deps: HandlerDependencies = {}): http.Server {
+/**
+ * Builds the HTTP server without starting to listen.
+ *
+ * @param deps Optional handler dependencies (rate limiter, Gemini client).
+ * @param staticRoot Directory served for static requests; defaults to the built `dist/`.
+ */
+export function createServer(
+  deps: HandlerDependencies = {},
+  staticRoot: string = DIST_DIR,
+): http.Server {
   const handler = createHandler(deps);
 
   return http.createServer((req, res): void => {
@@ -316,7 +326,7 @@ export function createServer(deps: HandlerDependencies = {}): http.Server {
           res.setHeader('Allow', 'GET, HEAD');
           res.end();
         } else {
-          await serveStatic(req, res, pathname);
+          await serveStatic(req, res, pathname, staticRoot);
         }
       } catch {
         if (!res.headersSent) {
