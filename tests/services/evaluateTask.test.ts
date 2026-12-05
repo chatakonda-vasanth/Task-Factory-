@@ -14,7 +14,11 @@ const task = createTaskPackage({ difficulty: 'medium', seed: 11 });
 describe('evaluateTask', () => {
   it('sends the rasterised chart and the question prompt', async () => {
     const fetchImpl = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(() =>
-      Promise.resolve(new Response(JSON.stringify({ modelAnswer: 42, model: 'gemini-2.5-flash' }))),
+      Promise.resolve(
+        new Response(JSON.stringify({ modelAnswer: 42, model: 'gemini-2.5-flash' }), {
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
     );
 
     await expect(evaluateTask(task, { fetchImpl })).resolves.toEqual({
@@ -47,7 +51,7 @@ describe('evaluateTask', () => {
       model: 'gemini-2.5-flash',
     });
 
-    const directCall = fetchImpl.mock.calls[1];
+    const directCall = fetchImpl.mock.calls[0];
 
     expect(directCall?.[0]).toContain('generativelanguage.googleapis.com');
     expect(directCall?.[1].headers).toEqual(

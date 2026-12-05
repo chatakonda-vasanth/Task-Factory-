@@ -16,12 +16,17 @@ const GEMINI_BODY = JSON.stringify({
 });
 
 describe('requestEvaluation', () => {
-  it('uses the server route when it answers', async () => {
+  it('uses the server route when no key is saved', async () => {
     const fetchImpl = vi.fn<FetchLike>(() =>
-      Promise.resolve(new Response(SERVER_BODY, { status: 200 })),
+      Promise.resolve(
+        new Response(SERVER_BODY, {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
     );
 
-    await expect(requestEvaluation(payload, { fetchImpl, apiKey })).resolves.toEqual({
+    await expect(requestEvaluation(payload, { fetchImpl })).resolves.toEqual({
       modelAnswer: 7,
       model: 'gemini-2.5-flash',
     });
@@ -29,7 +34,7 @@ describe('requestEvaluation', () => {
     expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/evaluate');
   });
 
-  it('falls back to the direct route when the server route is missing', async () => {
+  it('uses the user key directly and skips the server probe when a key is saved', async () => {
     const fetchImpl = vi.fn<FetchLike>((url) =>
       Promise.resolve(
         url === '/api/evaluate'
@@ -43,24 +48,11 @@ describe('requestEvaluation', () => {
       model: 'gemini-2.5-flash',
     });
 
-    const directCall = fetchImpl.mock.calls[1];
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const directCall = fetchImpl.mock.calls[0];
 
     expect(directCall?.[0]).toContain('generativelanguage.googleapis.com');
     expect(directCall?.[1].headers).toEqual(expect.objectContaining({ 'x-goog-api-key': apiKey }));
-  });
-
-  it('falls back when the server route answers with non-JSON HTML', async () => {
-    const fetchImpl = vi.fn<FetchLike>((url) =>
-      Promise.resolve(
-        url === '/api/evaluate'
-          ? new Response('<!doctype html>', { status: 200 })
-          : new Response(GEMINI_BODY, { status: 200 }),
-      ),
-    );
-
-    await expect(requestEvaluation(payload, { fetchImpl, apiKey })).resolves.toMatchObject({
-      modelAnswer: 42,
-    });
   });
 
   it('keeps the not-available error when the server route is missing and no key exists', async () => {
@@ -76,27 +68,24 @@ describe('requestEvaluation', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
-  it('does not fall back when the server route failed for another reason', async () => {
+  it('uses the server route for other failures when no key is saved', async () => {
     const fetchImpl = vi.fn<FetchLike>(() => Promise.resolve(new Response('', { status: 503 })));
 
-    await expect(requestEvaluation(payload, { fetchImpl, apiKey })).rejects.toMatchObject({
+    await expect(requestEvaluation(payload, { fetchImpl })).rejects.toMatchObject({
       kind: 'server',
     });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it('surfaces a typed direct failure when the key is rejected', async () => {
-    const fetchImpl = vi.fn<FetchLike>((url) =>
-      Promise.resolve(
-        url === '/api/evaluate'
-          ? new Response('', { status: 404 })
-          : new Response('', { status: 403 }),
-      ),
+    const fetchImpl = vi.fn<FetchLike>(() =>
+      Promise.resolve(new Response('', { status: 403 })),
     );
 
     await expect(requestEvaluation(payload, { fetchImpl, apiKey })).rejects.toMatchObject({
       name: 'GeminiDirectError',
       kind: 'invalid-key',
     });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });

@@ -76,13 +76,31 @@ function readRetryAfter(response: Response): number | null {
 }
 
 /**
- * Maps an HTTP status onto a typed failure.
+ * Reports whether a response advertises a JSON content type.
+ *
+ * @param response - Response to inspect.
+ * @returns `true` when the media type is exactly `application/json`.
+ */
+function isJsonContentType(response: Response): boolean {
+  const raw = response.headers.get('content-type');
+
+  if (raw === null) {
+    return false;
+  }
+
+  const mediaType = raw.split(';', 1)[0]?.trim().toLowerCase() ?? '';
+
+  return mediaType === 'application/json';
+}
+
+/**
+ * Builds the typed failure for a non-successful response.
  *
  * @param response - Failed response.
- * @returns Error to throw.
+ * @returns Failure describing the response.
  */
-function statusError(response: Response): EvaluationRequestError {
-  if (response.status === 404) {
+async function failureFromResponse(response: Response): Promise<EvaluationRequestError> {
+  if (response.status === 404 || response.status === 405 || response.status === 501) {
     return new EvaluationRequestError('unavailable');
   }
 
@@ -90,9 +108,23 @@ function statusError(response: Response): EvaluationRequestError {
     return new EvaluationRequestError('rate-limit', readRetryAfter(response));
   }
 
-  return response.status >= 500
-    ? new EvaluationRequestError('server')
-    : new EvaluationRequestError('invalid');
+  if (response.status >= 500) {
+    return new EvaluationRequestError('server');
+  }
+
+  if (!isJsonContentType(response)) {
+    return new EvaluationRequestError('unavailable');
+  }
+
+  const text = await response.text();
+
+  try {
+    JSON.parse(text);
+  } catch {
+    return new EvaluationRequestError('unavailable');
+  }
+
+  return new EvaluationRequestError('invalid');
 }
 
 /** True when a rejected fetch was caused by the abort timeout. */
@@ -213,7 +245,11 @@ export async function requestModelEvaluation(
   }
 
   if (!response.ok) {
-    throw statusError(response);
+    throw await failureFromResponse(response);
+  }
+
+  if (!isJsonContentType(response)) {
+    throw new EvaluationRequestError('unavailable');
   }
 
   return readModelEvaluation(response);

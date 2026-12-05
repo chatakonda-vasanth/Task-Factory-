@@ -6,6 +6,10 @@ import { ImageConversionError } from '../evaluation/svgToPng';
 import { EvaluationRequestError, type ModelEvaluation } from '../services/evaluateApi';
 import { evaluateTask, type EvaluateTaskOptions } from '../services/evaluateTask';
 import { GeminiDirectError } from '../services/geminiDirect';
+
+/** Message shown when a static host has no server route and no key is saved. */
+const UNAVAILABLE_MESSAGE =
+  'This deployment has no server. Paste your own Gemini key to run checks.';
 import { createRunRecord } from '../storage/runRecord';
 import { runRepository, type RunRecord } from '../storage/runRepository';
 
@@ -35,6 +39,7 @@ export interface EvaluationDependencies {
 interface ResolvedDependencies {
   readonly evaluate: (task: TaskPackage) => Promise<ModelEvaluation>;
   readonly saveRun: (record: RunRecord) => Promise<void>;
+  readonly options?: () => EvaluateTaskOptions;
 }
 
 /** State and actions exposed by {@link useEvaluation}. */
@@ -98,6 +103,36 @@ async function persistRecord(
 }
 
 /**
+ * Reports a failed evaluation through the state.
+ *
+ * @param state - Refs to update.
+ * @param deps - Model collaborators.
+ * @param error - Value thrown by the evaluation.
+ */
+function reportEvaluationError(
+  state: EvaluationState,
+  deps: ResolvedDependencies,
+  error: unknown,
+): void {
+  let message = describeEvaluationError(error);
+
+  if (error instanceof EvaluationRequestError && error.kind === 'unavailable') {
+    state.routeUnavailable.value = true;
+
+    const readOptions = deps.options;
+    const apiKey = readOptions === undefined ? '' : (readOptions().apiKey ?? '');
+
+    if (apiKey.trim().length === 0) {
+      message = UNAVAILABLE_MESSAGE;
+    }
+  }
+
+  state.status.value = 'error';
+  state.errorMessage.value = message;
+  state.announcement.value = message;
+}
+
+/**
  * Runs one evaluation, stores its run and reports the outcome through the state.
  *
  * @param state - Refs to update.
@@ -128,15 +163,7 @@ async function runEvaluation(
 
     await persistRecord(task, result, deps);
   } catch (error: unknown) {
-    const message = describeEvaluationError(error);
-
-    if (error instanceof EvaluationRequestError && error.kind === 'unavailable') {
-      state.routeUnavailable.value = true;
-    }
-
-    state.status.value = 'error';
-    state.errorMessage.value = message;
-    state.announcement.value = message;
+    reportEvaluationError(state, deps, error);
   }
 }
 
@@ -166,6 +193,7 @@ function resolveDependencies(dependencies: EvaluationDependencies): ResolvedDepe
       dependencies.evaluate ??
       ((task): Promise<ModelEvaluation> => evaluateTask(task, readOptions?.() ?? {})),
     saveRun: dependencies.saveRun ?? ((record): Promise<void> => runRepository.saveRun(record)),
+    ...(readOptions === undefined ? {} : { options: readOptions }),
   };
 }
 

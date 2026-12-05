@@ -1,7 +1,7 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue';
 
 import { createTaskPackage, DIFFICULTIES, type Difficulty, type TaskPackage } from '../engine';
-import type { ModelEvaluation } from '../services/evaluateApi';
+import { EvaluationRequestError, type ModelEvaluation } from '../services/evaluateApi';
 import { evaluateTask, type EvaluateTaskOptions } from '../services/evaluateTask';
 import { createRunRecord } from '../storage/runRecord';
 import { runRepository, type RunRecord } from '../storage/runRepository';
@@ -10,6 +10,10 @@ import { runRepository, type RunRecord } from '../storage/runRepository';
 export const BATCH_SIZES = [5, 10, 20] as const;
 /** Pause between two model requests, in milliseconds. */
 export const BATCH_GAP_MS = 7_000;
+
+/** Message shown when a static host has no server route and no key is saved. */
+const UNAVAILABLE_MESSAGE =
+  'This deployment has no server. Paste your own Gemini key to run checks.';
 
 /** Lifecycle states of a batch. */
 export type BatchStatus = 'idle' | 'running' | 'completed' | 'cancelled';
@@ -156,32 +160,54 @@ async function evaluateSeed(
  * @param deps - Model and storage collaborators.
  * @param sleeper - Pause used between requests.
  */
+async function evaluateOne(
+  state: BatchState,
+  index: number,
+  options: BatchOptions,
+  deps: ResolvedDependencies,
+): Promise<boolean> {
+  let stopped = false;
+
+  try {
+    await evaluateSeed(options.startSeed + index, difficultyFor(options.difficulty, index), deps);
+  } catch (error: unknown) {
+    state.failed.value += 1;
+    stopped = error instanceof EvaluationRequestError && error.kind === 'unavailable';
+  }
+
+  state.completed.value = index + 1;
+  state.announcement.value = `Evaluated ${state.completed.value} of ${state.total.value} tasks.`;
+
+  if (stopped) {
+    state.announcement.value = UNAVAILABLE_MESSAGE;
+  }
+
+  return stopped;
+}
+
 async function runBatch(
   state: BatchState,
   options: BatchOptions,
   deps: ResolvedDependencies,
   sleeper: Sleeper,
-): Promise<void> {
+): Promise<boolean> {
   for (let index = 0; index < options.count; index += 1) {
     if (index > 0) {
       await sleeper.wait(deps.gapMs);
     }
 
     if (state.cancelRequested.value) {
-      return;
+      return false;
     }
 
-    const seed = options.startSeed + index;
+    const stopped = await evaluateOne(state, index, options, deps);
 
-    try {
-      await evaluateSeed(seed, difficultyFor(options.difficulty, index), deps);
-    } catch {
-      state.failed.value += 1;
+    if (stopped) {
+      return true;
     }
-
-    state.completed.value = index + 1;
-    state.announcement.value = `Evaluated ${state.completed.value} of ${state.total.value} tasks.`;
   }
+
+  return false;
 }
 
 /**
@@ -219,9 +245,16 @@ async function startBatch(
   state.cancelRequested.value = false;
   state.announcement.value = `Batch started: 0 of ${options.count} tasks.`;
 
-  await runBatch(state, options, deps, sleeper);
+  const stoppedEarly = await runBatch(state, options, deps, sleeper);
 
   const cancelled = readCancelled(state);
+
+  if (stoppedEarly) {
+    state.status.value = 'completed';
+    state.announcement.value = UNAVAILABLE_MESSAGE;
+
+    return;
+  }
 
   state.status.value = cancelled ? 'cancelled' : 'completed';
   state.announcement.value = cancelled

@@ -157,8 +157,7 @@ function handleExportResults(): void {
           >
             <div class="key-mode">
               <p v-if="routeUnavailable" class="key-note">
-                This deployment has no server-side model route. Add your own Gemini key to check the
-                model from this browser.
+                This deployment has no server. Paste your own Gemini key to run checks.
               </p>
               <button
                 type="button"

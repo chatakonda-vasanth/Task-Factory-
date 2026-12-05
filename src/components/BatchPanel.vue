@@ -165,22 +165,58 @@ const gapSeconds = Math.round(BATCH_GAP_MS / 1000);
 .bar {
   width: 100%;
   height: var(--space-3);
-  border: 1px solid var(--color-border-strong);
+  border: none;
   border-radius: var(--radius-pill);
   background-color: var(--color-surface-muted);
-  accent-color: var(--color-primary);
+  appearance: none;
+  -webkit-appearance: none;
 }
 
-.bar--success {
-  accent-color: var(--color-success);
+.bar::-webkit-progress-bar {
+  background-color: var(--color-surface-muted);
+  border-radius: var(--radius-pill);
 }
 
-.bar--warning {
-  accent-color: var(--color-warning);
+.bar::-webkit-progress-value {
+  background-color: var(--color-primary);
+  border-radius: var(--radius-pill);
 }
 
-.bar--error {
-  accent-color: var(--color-error);
+.bar::-moz-progress-bar {
+  background-color: var(--color-primary);
+  border-radius: var(--radius-pill);
+}
+
+.bar--neutral::-webkit-progress-value {
+  background-color: var(--color-primary);
+}
+
+.bar--neutral::-moz-progress-bar {
+  background-color: var(--color-primary);
+}
+
+.bar--success::-webkit-progress-value {
+  background-color: var(--color-success);
+}
+
+.bar--success::-moz-progress-bar {
+  background-color: var(--color-success);
+}
+
+.bar--warning::-webkit-progress-value {
+  background-color: var(--color-warning);
+}
+
+.bar--warning::-moz-progress-bar {
+  background-color: var(--color-warning);
+}
+
+.bar--error::-webkit-progress-value {
+  background-color: var(--color-error);
+}
+
+.bar--error::-moz-progress-bar {
+  background-color: var(--color-error);
 }
 
 .outcome {

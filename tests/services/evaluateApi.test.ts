@@ -22,7 +22,9 @@ function successBody(overrides: Record<string, unknown> = {}): string {
 describe('requestModelEvaluation', () => {
   it('posts the payload and returns the answer with the model name', async () => {
     const fetchImpl = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(() =>
-      Promise.resolve(new Response(successBody())),
+      Promise.resolve(
+        new Response(successBody(), { headers: { 'content-type': 'application/json' } }),
+      ),
     );
 
     await expect(requestModelEvaluation(payload, { fetchImpl })).resolves.toEqual({
@@ -96,7 +98,11 @@ describe('requestModelEvaluation', () => {
 
   it('rejects a body without a numeric model answer', async () => {
     const fetchImpl = vi.fn(() =>
-      Promise.resolve(new Response(successBody({ modelAnswer: 'seven' }))),
+      Promise.resolve(
+        new Response(successBody({ modelAnswer: 'seven' }), {
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
     );
 
     await expect(requestModelEvaluation(payload, { fetchImpl })).rejects.toMatchObject({
@@ -105,7 +111,13 @@ describe('requestModelEvaluation', () => {
   });
 
   it('rejects a body without a model name', async () => {
-    const fetchImpl = vi.fn(() => Promise.resolve(new Response(successBody({ model: '' }))));
+    const fetchImpl = vi.fn(() =>
+      Promise.resolve(
+        new Response(successBody({ model: '' }), {
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    );
 
     await expect(requestModelEvaluation(payload, { fetchImpl })).rejects.toMatchObject({
       kind: 'invalid',
