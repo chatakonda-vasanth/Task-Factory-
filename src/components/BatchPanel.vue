@@ -8,6 +8,7 @@ import {
   type BatchDifficulty,
   type BatchStatus,
 } from '../composables/useBatchEvaluation';
+import { batchOutcome, formatBatchProgress } from '../domain/batchOutcome';
 import { DIFFICULTY_LABELS } from '../domain/labels';
 
 const props = defineProps<{
@@ -37,9 +38,10 @@ const difficulty = ref<BatchDifficulty>('all');
 
 const progressMax = computed(() => Math.max(props.total, 1));
 const progressText = computed(() =>
-  props.failed === 0
-    ? `${props.completed} of ${props.total} tasks evaluated`
-    : `${props.completed} of ${props.total} tasks evaluated, ${props.failed} failed`,
+  formatBatchProgress(props.completed, props.total, props.failed),
+);
+const outcome = computed(() =>
+  batchOutcome({ status: props.status, completed: props.completed, failed: props.failed }),
 );
 const seedRange = computed(() => `Seeds ${props.startSeed}–${props.startSeed + count.value - 1}`);
 const gapSeconds = Math.round(BATCH_GAP_MS / 1000);
@@ -73,12 +75,20 @@ const gapSeconds = Math.round(BATCH_GAP_MS / 1000);
     </p>
 
     <div class="progress">
-      <label class="label" for="batch-progress">Progress</label>
+      <div class="progress-head">
+        <label class="label" for="batch-progress">Progress</label>
+        <span class="outcome" :class="`outcome--${outcome.tone}`">
+          <span aria-hidden="true">{{ outcome.icon }}</span>
+          <span>{{ outcome.label }}</span>
+        </span>
+      </div>
       <progress
         id="batch-progress"
         class="bar"
+        :class="`bar--${outcome.tone}`"
         :value="props.completed"
         :max="progressMax"
+        :data-tone="outcome.tone"
         aria-describedby="batch-progress-text"
       >
         {{ progressText }}
@@ -144,6 +154,14 @@ const gapSeconds = Math.round(BATCH_GAP_MS / 1000);
   gap: var(--space-2);
 }
 
+.progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 .bar {
   width: 100%;
   height: var(--space-3);
@@ -151,6 +169,46 @@ const gapSeconds = Math.round(BATCH_GAP_MS / 1000);
   border-radius: var(--radius-pill);
   background-color: var(--color-surface-muted);
   accent-color: var(--color-primary);
+}
+
+.bar--success {
+  accent-color: var(--color-success);
+}
+
+.bar--warning {
+  accent-color: var(--color-warning);
+}
+
+.bar--error {
+  accent-color: var(--color-error);
+}
+
+.outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary-text);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.outcome--success {
+  background-color: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.outcome--warning {
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.outcome--error {
+  background-color: var(--color-error-soft);
+  color: var(--color-error);
 }
 
 .progress-text {

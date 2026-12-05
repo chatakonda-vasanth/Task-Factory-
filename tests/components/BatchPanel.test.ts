@@ -24,7 +24,7 @@ describe('BatchPanel', () => {
     expect(wrapper.findAll('#batch-difficulty option')).toHaveLength(4);
     expect(progress.attributes('value')).toBe('3');
     expect(progress.attributes('max')).toBe('10');
-    expect(wrapper.get('#batch-progress-text').text()).toBe('3 of 10 tasks evaluated');
+    expect(wrapper.get('#batch-progress-text').text()).toBe('3 of 10 tasks evaluated, 0 failed');
   });
 
   it('starts a batch with the chosen size and difficulty', async () => {
@@ -51,10 +51,50 @@ describe('BatchPanel', () => {
 
     expect(wrapper.get('.start').attributes('disabled')).toBeDefined();
     expect(wrapper.get('#batch-progress-text').text()).toContain('1 failed');
+    expect(wrapper.get('.outcome').text()).toContain('Running');
 
     await wrapper.get('.cancel').trigger('click');
 
     expect(wrapper.emitted('cancel')).toHaveLength(1);
+  });
+
+  it('marks a fully successful batch green with a Completed label', () => {
+    const wrapper = mount(BatchPanel, {
+      props: { ...baseProps, status: 'completed', completed: 10, failed: 0 },
+    });
+    const badge = wrapper.get('.outcome');
+
+    expect(badge.classes()).toContain('outcome--success');
+    expect(badge.text()).toContain('Completed');
+    expect(badge.get('[aria-hidden="true"]').text()).toBe('✓');
+    expect(wrapper.get('#batch-progress').classes()).toContain('bar--success');
+    expect(wrapper.get('#batch-progress').attributes('data-tone')).toBe('success');
+    expect(wrapper.get('#batch-progress-text').text()).toBe('10 of 10 tasks evaluated, 0 failed');
+  });
+
+  it('marks a partially failed batch amber with a warning label', () => {
+    const wrapper = mount(BatchPanel, {
+      props: { ...baseProps, status: 'completed', completed: 10, failed: 2 },
+    });
+    const badge = wrapper.get('.outcome');
+
+    expect(badge.classes()).toContain('outcome--warning');
+    expect(badge.text()).toContain('Completed with failures');
+    expect(badge.get('[aria-hidden="true"]').text()).toBe('⚠');
+    expect(wrapper.get('#batch-progress').classes()).toContain('bar--warning');
+    expect(wrapper.get('#batch-progress-text').text()).toBe('10 of 10 tasks evaluated, 2 failed');
+  });
+
+  it('marks a fully failed batch red with an All failed label', () => {
+    const wrapper = mount(BatchPanel, {
+      props: { ...baseProps, status: 'completed', completed: 5, failed: 5 },
+    });
+    const badge = wrapper.get('.outcome');
+
+    expect(badge.classes()).toContain('outcome--error');
+    expect(badge.text()).toContain('All failed');
+    expect(badge.get('[aria-hidden="true"]').text()).toBe('✗');
+    expect(wrapper.get('#batch-progress').classes()).toContain('bar--error');
   });
 
   it('shows the seed range of the next batch', () => {
