@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createTaskPackage } from '../../src/engine';
+import type { FetchLike } from '../../src/services/evaluateApi';
 import { evaluateTask } from '../../src/services/evaluateTask';
 
 vi.mock('../../src/evaluation/svgToPng', () => ({
@@ -27,5 +28,30 @@ describe('evaluateTask', () => {
       imageBase64: 'cG5nLWJ5dGVz',
       questionText: task.question.prompt,
     });
+  });
+
+  it('uses the user key directly when the server route is missing', async () => {
+    const geminiBody = JSON.stringify({
+      candidates: [{ content: { parts: [{ text: '{"answer": 42}' }] } }],
+    });
+    const fetchImpl = vi.fn<FetchLike>((url) =>
+      Promise.resolve(
+        url === '/api/evaluate'
+          ? new Response('', { status: 404 })
+          : new Response(geminiBody, { status: 200 }),
+      ),
+    );
+
+    await expect(evaluateTask(task, { fetchImpl, apiKey: 'user-key' })).resolves.toEqual({
+      modelAnswer: 42,
+      model: 'gemini-2.5-flash',
+    });
+
+    const directCall = fetchImpl.mock.calls[1];
+
+    expect(directCall?.[0]).toContain('generativelanguage.googleapis.com');
+    expect(directCall?.[1].headers).toEqual(
+      expect.objectContaining({ 'x-goog-api-key': 'user-key' }),
+    );
   });
 });

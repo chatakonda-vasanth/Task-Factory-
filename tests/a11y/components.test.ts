@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils';
 import { describe, it } from 'vitest';
 
 import App from '../../src/App.vue';
+import ApiKeyPanel from '../../src/components/ApiKeyPanel.vue';
 import BatchPanel from '../../src/components/BatchPanel.vue';
 import ModelResultCard from '../../src/components/ModelResultCard.vue';
 import ResultsDashboard from '../../src/components/ResultsDashboard.vue';
@@ -55,6 +56,26 @@ describe('accessibility', () => {
 
   it('BatchPanel has no axe violations', async () => {
     await checkAccessible((attachTo) => mount(BatchPanel, { props: batchProps, attachTo }));
+  });
+
+  it('BatchPanel outcome badges have no axe violations', async () => {
+    for (const failed of [0, 2, 5]) {
+      await checkAccessible((attachTo) =>
+        mount(BatchPanel, {
+          props: { ...batchProps, status: 'completed', completed: 5, failed },
+          attachTo,
+        }),
+      );
+    }
+  });
+
+  it('ApiKeyPanel has no axe violations', async () => {
+    await checkAccessible((attachTo) =>
+      mount(ApiKeyPanel, { props: { hasKey: false, status: '' }, attachTo }),
+    );
+    await checkAccessible((attachTo) =>
+      mount(ApiKeyPanel, { props: { hasKey: true, status: 'Key saved.' }, attachTo }),
+    );
   });
 
   it('ModelResultCard has no axe violations in every state', async () => {

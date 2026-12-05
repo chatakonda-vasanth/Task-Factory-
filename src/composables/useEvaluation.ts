@@ -4,7 +4,8 @@ import type { TaskPackage } from '../engine';
 import { formatGradeValue, gradeAnswer, type GradeResult } from '../evaluation/gradeAnswer';
 import { ImageConversionError } from '../evaluation/svgToPng';
 import { EvaluationRequestError, type ModelEvaluation } from '../services/evaluateApi';
-import { evaluateTask } from '../services/evaluateTask';
+import { evaluateTask, type EvaluateTaskOptions } from '../services/evaluateTask';
+import { GeminiDirectError } from '../services/geminiDirect';
 import { createRunRecord } from '../storage/runRecord';
 import { runRepository, type RunRecord } from '../storage/runRepository';
 
@@ -17,6 +18,7 @@ interface EvaluationState {
   readonly grade: Ref<GradeResult | null>;
   readonly errorMessage: Ref<string | null>;
   readonly announcement: Ref<string>;
+  readonly routeUnavailable: Ref<boolean>;
 }
 
 /** Collaborators of the single-check flow, injectable for tests. */
@@ -25,6 +27,8 @@ export interface EvaluationDependencies {
   readonly evaluate?: (task: TaskPackage) => Promise<ModelEvaluation>;
   /** Persists the graded run in the shared run history. */
   readonly saveRun?: (record: RunRecord) => Promise<void>;
+  /** Supplies the current route options, so a newly saved key is used at once. */
+  readonly options?: () => EvaluateTaskOptions;
 }
 
 /** Collaborators resolved from their defaults. */
@@ -62,7 +66,11 @@ function describeGrade(grade: GradeResult): string {
  * @returns Friendly error text.
  */
 function describeEvaluationError(error: unknown): string {
-  if (error instanceof EvaluationRequestError || error instanceof ImageConversionError) {
+  if (
+    error instanceof EvaluationRequestError ||
+    error instanceof GeminiDirectError ||
+    error instanceof ImageConversionError
+  ) {
     return error.message;
   }
 
@@ -122,6 +130,10 @@ async function runEvaluation(
   } catch (error: unknown) {
     const message = describeEvaluationError(error);
 
+    if (error instanceof EvaluationRequestError && error.kind === 'unavailable') {
+      state.routeUnavailable.value = true;
+    }
+
     state.status.value = 'error';
     state.errorMessage.value = message;
     state.announcement.value = message;
@@ -147,8 +159,12 @@ function resetEvaluation(state: EvaluationState): void {
  * @returns Complete dependency set.
  */
 function resolveDependencies(dependencies: EvaluationDependencies): ResolvedDependencies {
+  const readOptions = dependencies.options;
+
   return {
-    evaluate: dependencies.evaluate ?? evaluateTask,
+    evaluate:
+      dependencies.evaluate ??
+      ((task): Promise<ModelEvaluation> => evaluateTask(task, readOptions?.() ?? {})),
     saveRun: dependencies.saveRun ?? ((record): Promise<void> => runRepository.saveRun(record)),
   };
 }
@@ -173,6 +189,7 @@ export function useEvaluation(
     grade: ref<GradeResult | null>(null),
     errorMessage: ref<string | null>(null),
     announcement: ref(''),
+    routeUnavailable: ref(false),
   };
   const deps = resolveDependencies(dependencies);
 

@@ -2,7 +2,7 @@ import { computed, ref, type ComputedRef, type Ref } from 'vue';
 
 import { createTaskPackage, DIFFICULTIES, type Difficulty, type TaskPackage } from '../engine';
 import type { ModelEvaluation } from '../services/evaluateApi';
-import { evaluateTask } from '../services/evaluateTask';
+import { evaluateTask, type EvaluateTaskOptions } from '../services/evaluateTask';
 import { createRunRecord } from '../storage/runRecord';
 import { runRepository, type RunRecord } from '../storage/runRepository';
 
@@ -35,6 +35,8 @@ export interface BatchDependencies {
   readonly saveRun?: (record: RunRecord) => Promise<void>;
   /** Pause between two model requests, in milliseconds. */
   readonly gapMs?: number;
+  /** Supplies the current route options, so a newly saved key is used at once. */
+  readonly options?: () => EvaluateTaskOptions;
 }
 
 /** Reactive state of a running batch. */
@@ -234,8 +236,12 @@ async function startBatch(
  * @returns Complete dependency set.
  */
 function resolveDependencies(dependencies: BatchDependencies): ResolvedDependencies {
+  const readOptions = dependencies.options;
+
   return {
-    evaluate: dependencies.evaluate ?? evaluateTask,
+    evaluate:
+      dependencies.evaluate ??
+      ((task): Promise<ModelEvaluation> => evaluateTask(task, readOptions?.() ?? {})),
     saveRun: dependencies.saveRun ?? ((record): Promise<void> => runRepository.saveRun(record)),
     gapMs: dependencies.gapMs ?? BATCH_GAP_MS,
   };

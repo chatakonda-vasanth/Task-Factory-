@@ -27,6 +27,7 @@
     "src/**/*.vue",
     "api/**/*.ts",
     "server/**/*.ts",
+    "shared/**/*.ts",
     "tests/**/*.ts",
     "vite.config.ts"
   ]

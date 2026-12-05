@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue';
+
 import AnswerReveal from './components/AnswerReveal.vue';
+import ApiKeyPanel from './components/ApiKeyPanel.vue';
 import AppFooter from './components/AppFooter.vue';
 import AppHeader from './components/AppHeader.vue';
 import BatchPanel from './components/BatchPanel.vue';
@@ -11,6 +14,7 @@ import ModelResultCard from './components/ModelResultCard.vue';
 import QuestionPanel from './components/QuestionPanel.vue';
 import ResultsDashboard from './components/ResultsDashboard.vue';
 import StatusMessage from './components/StatusMessage.vue';
+import { useApiKey } from './composables/useApiKey';
 import { useBatchEvaluation, type BatchDifficulty } from './composables/useBatchEvaluation';
 import { useEvaluation } from './composables/useEvaluation';
 import { useRunHistory } from './composables/useRunHistory';
@@ -35,6 +39,8 @@ const {
 } = useTaskFactory();
 
 const history = useRunHistory();
+const { key, hasKey, status: keyStatus, setKey, clearKey } = useApiKey();
+const keyPanelOpen = ref(false);
 
 const {
   runs,
@@ -49,9 +55,13 @@ const {
   grade,
   errorMessage: evaluationError,
   announcement: evaluationAnnouncement,
+  routeUnavailable,
   canEvaluate,
   evaluate,
-} = useEvaluation(task, { saveRun: history.record });
+} = useEvaluation(task, {
+  saveRun: history.record,
+  options: () => ({ apiKey: key.value }),
+});
 
 const {
   status: batchStatus,
@@ -62,7 +72,17 @@ const {
   isRunning: isBatchRunning,
   start: startBatch,
   cancel: cancelBatch,
-} = useBatchEvaluation({ saveRun: history.record });
+} = useBatchEvaluation({
+  saveRun: history.record,
+  options: () => ({ apiKey: key.value }),
+});
+
+const showKeyPanel = computed(() => routeUnavailable.value || keyPanelOpen.value);
+
+/** Opens or closes the user-key panel. */
+function toggleKeyPanel(): void {
+  keyPanelOpen.value = !keyPanelOpen.value;
+}
 
 /**
  * Starts a batch from the current seed.
@@ -134,7 +154,31 @@ function handleExportResults(): void {
             :error-message="evaluationError"
             :can-evaluate="canEvaluate"
             @evaluate="evaluate"
-          />
+          >
+            <div class="key-mode">
+              <p v-if="routeUnavailable" class="key-note">
+                This deployment has no server-side model route. Add your own Gemini key to check the
+                model from this browser.
+              </p>
+              <button
+                type="button"
+                class="own-key"
+                :aria-expanded="showKeyPanel"
+                aria-controls="custom-key-panel"
+                @click="toggleKeyPanel"
+              >
+                {{ showKeyPanel ? 'Hide my own Gemini key' : 'Use my own Gemini key' }}
+              </button>
+              <div v-if="showKeyPanel" id="custom-key-panel">
+                <ApiKeyPanel
+                  :has-key="hasKey"
+                  :status="keyStatus"
+                  @save="setKey"
+                  @remove="clearKey"
+                />
+              </div>
+            </div>
+          </ModelResultCard>
         </template>
       </section>
     </div>
@@ -214,6 +258,41 @@ function handleExportResults(): void {
   font-size: var(--text-xl);
   line-height: var(--leading-tight);
   letter-spacing: -0.01em;
+}
+
+.key-mode {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.key-note {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-warning-soft);
+  color: var(--color-warning);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.own-key {
+  align-self: flex-start;
+  min-height: var(--control-height);
+  padding-inline: var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.own-key:hover {
+  border-color: var(--color-primary);
 }
 
 @media (min-width: 768px) {

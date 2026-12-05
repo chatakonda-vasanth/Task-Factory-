@@ -1,5 +1,11 @@
-import { z } from 'zod';
-
+import {
+  buildGeminiRequestBody,
+  DEFAULT_GEMINI_MODEL,
+  GEMINI_TIMEOUT_MS,
+  geminiEndpoint,
+  parseGeminiAnswer,
+  type GeminiAnswerFailure,
+} from '../../shared/geminiProtocol.js';
 import {
   ConfigurationError,
   HttpError,
@@ -8,19 +14,7 @@ import {
 } from './httpErrors.js';
 import type { EvaluationPayload } from './validateRequest.js';
 
-/** Model used when `GEMINI_MODEL` is not set. */
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-/** Budget for one upstream call, in milliseconds. */
-export const GEMINI_TIMEOUT_MS = 15_000;
-
-const ENDPOINT_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
-
-const PROMPT = [
-  'You are reading a bar chart image.',
-  'Answer the question using only the values in the chart.',
-  'Reply with JSON that matches {"answer": <number>} and nothing else.',
-  'The answer must be a single number, without units or thousands separators.',
-].join(' ');
+export { DEFAULT_GEMINI_MODEL, GEMINI_TIMEOUT_MS };
 
 /** Fetch implementation used to reach the model. */
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -41,17 +35,13 @@ export interface GeminiDependencies {
   readonly timeoutMs?: number;
 }
 
-const candidateSchema = z.object({
-  candidates: z
-    .array(
-      z.object({
-        content: z.object({ parts: z.array(z.object({ text: z.string().min(1) })).min(1) }),
-      }),
-    )
-    .min(1),
-});
-
-const answerSchema = z.object({ answer: z.number() });
+/** Safe message for every reason the shared parser can reject an answer. */
+const PARSE_FAILURE_MESSAGES: Readonly<Record<GeminiAnswerFailure, string>> = {
+  'unreadable-payload': 'The model service returned an unreadable answer.',
+  'empty-answer': 'The model service returned an empty answer.',
+  'unreadable-json': 'The model answer was not valid JSON.',
+  'no-number': 'The model answer did not contain a number.',
+};
 
 /**
  * Reads the Gemini configuration from the process environment.
@@ -70,32 +60,6 @@ export function readGeminiConfig(env: Readonly<Record<string, string | undefined
   const model = env['GEMINI_MODEL']?.trim() ?? '';
 
   return { apiKey, model: model.length > 0 ? model : DEFAULT_GEMINI_MODEL };
-}
-
-/** Builds the JSON request body sent to Gemini. */
-function buildRequestBody(payload: EvaluationPayload): string {
-  const body = {
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          { text: `${PROMPT}\n\nQuestion: ${payload.questionText}` },
-          { inline_data: { mime_type: 'image/png', data: payload.imageBase64 } },
-        ],
-      },
-    ],
-    generationConfig: {
-      temperature: 0,
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: 'OBJECT',
-        properties: { answer: { type: 'NUMBER' } },
-        required: ['answer'],
-      },
-    },
-  };
-
-  return JSON.stringify(body);
 }
 
 /** True when a thrown value is the abort raised by the timeout controller. */
@@ -158,7 +122,7 @@ async function sendRequest(
   }, timeoutMs);
 
   try {
-    return await fetchImpl(`${ENDPOINT_BASE}/${config.model}:generateContent`, {
+    return await fetchImpl(geminiEndpoint(config.model), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.apiKey },
       body,
@@ -167,57 +131,6 @@ async function sendRequest(
   } finally {
     clearTimeout(timer);
   }
-}
-
-/**
- * Extracts the JSON text from a Gemini response payload.
- *
- * @param raw - Raw response body.
- * @returns Text part containing the model answer.
- * @throws {UpstreamError} When the payload has no usable text part.
- */
-function extractAnswerText(raw: string): string {
-  let payload: unknown;
-
-  try {
-    payload = JSON.parse(raw) as unknown;
-  } catch {
-    throw new UpstreamError('The model service returned an unreadable answer.');
-  }
-
-  const parsed = candidateSchema.safeParse(payload);
-  const text = parsed.success ? parsed.data.candidates[0]?.content.parts[0]?.text : undefined;
-
-  if (text === undefined) {
-    throw new UpstreamError('The model service returned an empty answer.');
-  }
-
-  return text;
-}
-
-/**
- * Converts the model's JSON answer into a number.
- *
- * @param text - Text part returned by Gemini.
- * @returns The parsed numeric answer.
- * @throws {UpstreamError} When the text is not `{"answer": number}`.
- */
-function parseAnswer(text: string): number {
-  let payload: unknown;
-
-  try {
-    payload = JSON.parse(text) as unknown;
-  } catch {
-    throw new UpstreamError('The model answer was not valid JSON.');
-  }
-
-  const parsed = answerSchema.safeParse(payload);
-
-  if (!parsed.success || !Number.isFinite(parsed.data.answer)) {
-    throw new UpstreamError('The model answer did not contain a number.');
-  }
-
-  return parsed.data.answer;
 }
 
 /**
@@ -240,7 +153,7 @@ export async function requestModelAnswer(
   let response: Response;
 
   try {
-    response = await sendRequest(config, buildRequestBody(payload), fetchImpl, timeoutMs);
+    response = await sendRequest(config, buildGeminiRequestBody(payload), fetchImpl, timeoutMs);
   } catch (error: unknown) {
     throw mapTransportError(error);
   }
@@ -251,7 +164,11 @@ export async function requestModelAnswer(
     throw failure;
   }
 
-  const raw = await response.text();
+  const parsed = parseGeminiAnswer(await response.text());
 
-  return parseAnswer(extractAnswerText(raw));
+  if (!parsed.ok) {
+    throw new UpstreamError(PARSE_FAILURE_MESSAGES[parsed.reason]);
+  }
+
+  return parsed.answer;
 }

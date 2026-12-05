@@ -92,6 +92,52 @@ docs/ARCHITECTURE.md
 Because generation is deterministic, anyone can rebuild a task from its seed
 and confirm its stored answer.
 
+## Model evaluation modes
+
+ChartSight can ask Gemini to read a chart in two ways.
+
+### Server-side key (default, recommended)
+
+The browser posts the PNG and question to `POST /api/evaluate`. That handler
+reads `GEMINI_API_KEY` from the process environment, applies the per-IP rate
+limit, validates the payload and calls Gemini. The key never reaches the
+browser and is not part of any response. This is the mode to use in production,
+including Vercel and the bundled Node server.
+
+### Your own key (static hosting)
+
+A static-only deployment has no `/api/evaluate`, so the button in the **Model
+check** section opens **Use your own Gemini key**. The key is sent from the
+browser straight to Gemini in the `x-goog-api-key` header, and the chart is sent
+as inline base64 data in the request body. Single checks and batch runs both use
+this mode once a key is saved. The CSP allows exactly one extra `connect-src`
+host, `https://generativelanguage.googleapis.com`; every other directive is
+unchanged, and no font, script or stylesheet is loaded from a third-party host.
+
+Create a free key in Google AI Studio, paste it into the panel and press **Save
+key**. **Remove key** forgets it immediately.
+
+### Security tradeoff
+
+In user-key mode the key is present in browser memory for the lifetime of the
+tab, and it is sent from the browser rather than from a server that holds it
+for you. It is kept in a Vue ref only: it is never written to `localStorage`,
+`sessionStorage`, IndexedDB, an export file, a log line or an error message, and
+it disappears on reload. Any script that manages to run in the page could still
+read it, so prefer the server-side route whenever you control the backend. Use a
+key created for this purpose and revoke it in Google AI Studio when you are
+done.
+
+### Honest limitations of user-key mode
+
+- The per-IP rate limit is a server-side budget; it does not apply when the
+  browser calls Gemini directly. Requests count against your own quota.
+- The key is lost on every reload, and there is no "remember me" on purpose.
+- Batch runs still work, but every task in a batch spends one of your Gemini
+  requests.
+- Nothing verifies the key before the first request; an invalid key surfaces as
+  a typed error in the Model check card.
+
 ## Security decisions
 
 - **Key stays server-side.** `GEMINI_API_KEY` is read from `process.env` inside
@@ -205,6 +251,9 @@ secret panel, never in the repository.
   estimate of model quality; use a batch for that.
 - **Storage is local.** Run history lives in the browser's IndexedDB, is not
   synced, and is lost if site data is cleared. There are no accounts.
+- **User-key mode is best effort.** On static hosting the key sits in the tab,
+  there is no server-side rate limit, and each request spends the user's own
+  Gemini quota (see [Model evaluation modes](#model-evaluation-modes)).
 - **Browser-only verification gaps.** IndexedDB is tested with
   `fake-indexeddb`, SVG rasterisation with mocked canvas, and axe-core runs in
   jsdom without colour-contrast analysis.

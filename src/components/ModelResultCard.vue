@@ -83,6 +83,8 @@ const actualText = computed(() =>
         </div>
       </dl>
     </div>
+
+    <slot />
   </section>
 </template>
 
