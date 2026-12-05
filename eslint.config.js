@@ -4,7 +4,15 @@ import pluginVue from 'eslint-plugin-vue';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'dist-server/**', 'coverage/**', 'node_modules/**'] },
+  {
+    ignores: [
+      'dist/**',
+      'dist-server/**',
+      'coverage/**',
+      'node_modules/**',
+      'freebuff-sites-build/**',
+    ],
+  },
   js.configs.recommended,
   {
     files: ['**/*.ts'],

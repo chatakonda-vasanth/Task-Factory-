@@ -13,3 +13,4 @@ dist-server/
 
 # Local logs.
 *.log
+/freebuff-sites-build/
